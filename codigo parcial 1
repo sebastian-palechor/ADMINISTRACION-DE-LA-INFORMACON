@@ -1,0 +1,178 @@
+import java.util.*;
+import java.time.*;
+
+public class Main {
+
+    static class Cliente {
+        String id;
+        String nombre;
+        String direccion;
+        String email;
+        boolean creditoRetenido;
+        Cliente(String id, String nombre, String direccion, String email, boolean creditoRetenido) {
+            this.id = id;
+            this.nombre = nombre;
+            this.direccion = direccion;
+            this.email = email;
+            this.creditoRetenido = creditoRetenido;
+        }
+    }
+
+    static class Requerimiento {
+        String id;
+        String clienteId;
+        String numeroProducto;
+        String canal;
+        int diasEntrega;
+        String estado;
+        String sedeAsignada;
+        String descripcion;
+        Requerimiento(String id, String clienteId, String numeroProducto, String canal,
+                      int diasEntrega, String sedeAsignada, String descripcion) {
+            this.id = id;
+            this.clienteId = clienteId;
+            this.numeroProducto = numeroProducto;
+            this.canal = canal;
+            this.diasEntrega = diasEntrega;
+            this.sedeAsignada = sedeAsignada;
+            this.estado = "NUEVO";
+            this.descripcion = descripcion;
+        }
+    }
+
+    static Map<String, Cliente> clientesPorEmail = new HashMap<>();
+    static Map<String, Cliente> clientesPorId = new HashMap<>();
+    static List<Requerimiento> requerimientos = new ArrayList<>();
+    static List<Requerimiento> reporteRP = new ArrayList<>();
+    static List<Requerimiento> reporteRetenidos = new ArrayList<>();
+
+    static String genId(String pref) {
+        return pref + "-" + UUID.randomUUID().toString().substring(0, 8);
+    }
+
+    static String elegirSedeMasCercana(String direccion) {
+        String d = direccion == null ? "" : direccion.toLowerCase();
+        if (d.contains("palmira")) return "Sede Palmira";
+        if (d.contains("popayan") || d.contains("popayan")) return "Sede Popayan";
+        if (d.contains("cali") || d.contains("pampalinda")) return "Sede Cali (Pampalinda)";
+        return "Sede Popayan";
+    }
+
+    static void validarObligatorios(String direccion, String numeroProducto, String canal, String email) {
+        if (direccion == null || direccion.isBlank()) throw new IllegalArgumentException();
+        if (numeroProducto == null || numeroProducto.isBlank()) throw new IllegalArgumentException();
+        if ("CORREO".equals(canal) && (email == null || email.isBlank())) throw new IllegalArgumentException();
+    }
+
+    static String clasificarPorFecha(int diasEntrega) {
+        if (diasEntrega <= 3) return "INMEDIATO";
+        if (diasEntrega <= 5) return "GUARDAR";
+        return "RP";
+    }
+
+    static void procesarRequerimiento(
+            String canal,
+            String nombreCliente,
+            String direccionCliente,
+            String emailCliente,
+            String numeroProducto,
+            String descripcionReq,
+            Boolean productoContratado,
+            Boolean sePuedeAjustarYCotizar,
+            Integer diasEntrega,
+            Boolean creditoRetenido
+    ) {
+        validarObligatorios(direccionCliente, numeroProducto, canal, emailCliente);
+
+        Cliente cliente;
+        if (emailCliente != null && !emailCliente.isBlank() && clientesPorEmail.containsKey(emailCliente)) {
+            cliente = clientesPorEmail.get(emailCliente);
+        } else {
+            String nuevoId = genId("CLI");
+            boolean ret = creditoRetenido != null && creditoRetenido;
+            cliente = new Cliente(nuevoId, nombreCliente, direccionCliente, emailCliente, ret);
+            clientesPorId.put(nuevoId, cliente);
+            if (emailCliente != null && !emailCliente.isBlank()) clientesPorEmail.put(emailCliente, cliente);
+        }
+
+        String sede = elegirSedeMasCercana(cliente.direccion);
+
+        if (productoContratado == null || !productoContratado) {
+            if (sePuedeAjustarYCotizar == null || !sePuedeAjustarYCotizar) return;
+            return;
+        }
+
+        if (diasEntrega == null || diasEntrega < 0) return;
+
+        String categoria = clasificarPorFecha(diasEntrega);
+        String idReq = genId("REQ");
+        Requerimiento req = new Requerimiento(idReq, cliente.id, numeroProducto, canal, diasEntrega, sede, descripcionReq);
+
+        if ("RP".equals(categoria)) {
+            req.estado = "PENDIENTE_RP";
+            reporteRP.add(req);
+        }
+
+        if (cliente.creditoRetenido) {
+            req.estado = "RETENIDO_CREDITO";
+            reporteRetenidos.add(req);
+        } else {
+            if (!"PENDIENTE_RP".equals(req.estado)) req.estado = "VALIDADO";
+        }
+
+        requerimientos.add(req);
+    }
+
+    public static void main(String[] args) {
+        procesarRequerimiento(
+                "CORREO",
+                "Ana",
+                "Cali - Pampalinda",
+                "ana@example.com",
+                "PS-001",
+                "Req urgente",
+                true,
+                null,
+                2,
+                false
+        );
+
+        procesarRequerimiento(
+                "TELEFONO",
+                "Luis",
+                "Palmira",
+                "",
+                "PS-002",
+                "Entrega en 6 dias",
+                true,
+                null,
+                6,
+                true
+        );
+
+        procesarRequerimiento(
+                "CORREO",
+                "María",
+                "Popayán",
+                "maria@example.com",
+                "PS-003",
+                "No contratado, cotizar",
+                false,
+                true,
+                null,
+                false
+        );
+
+        for (Requerimiento r : requerimientos) {
+            System.out.println(r.id + " | Cliente:" + r.clienteId + " | Estado:" + r.estado + " | Sede:" + r.sedeAsignada);
+        }
+        if (!reporteRP.isEmpty()) {
+            System.out.println("Pendientes RP:");
+            for (Requerimiento r : reporteRP) System.out.println(r.id);
+        }
+        if (!reporteRetenidos.isEmpty()) {
+            System.out.println("Retenidos por credito:");
+            for (Requerimiento r : reporteRetenidos) System.out.println(r.id);
+        }
+    }
+}
